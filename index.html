@@ -75,6 +75,7 @@
   button:active{transform:rotate(.5deg) scale(.97);background:rgba(43,58,85,.06)}
   .tiny{position:fixed;z-index:7;right:18px;bottom:calc(env(safe-area-inset-bottom) + 14px);
     font-size:14px;padding:6px 14px;border-width:1.5px;opacity:.55;transform:rotate(.6deg)}
+  .tiny.left{right:auto;left:18px;transform:rotate(-.8deg)}
   .tiny:active{opacity:1}
   .hidden{display:none!important}
   @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -105,6 +106,7 @@
       <li>drag anywhere to steer, or use ← →</li>
       <li>keep off the red shards</li>
       <li>catch a shield — it eats one hit</li>
+      <li>pause any time with the button below</li>
     </ul>
     <p style="height:10px"></p>
     <button id="play">play</button>
@@ -117,8 +119,16 @@
     <p style="height:6px"></p>
     <button id="again">again</button>
   </section>
+
+  <section id="pausePanel" class="hidden">
+    <h1>paused</h1>
+    <p class="tagline">the page is holding its breath</p>
+    <p style="height:10px"></p>
+    <button id="resume">resume</button>
+  </section>
 </div>
 
+<button class="tiny left" id="pauseBtn" aria-label="pause or resume">pause</button>
 <button class="tiny" id="mute" aria-label="toggle sound">sound: on</button>
 
 <script>
@@ -129,10 +139,11 @@
   const $ = id => document.getElementById(id);
   const el = {
     score: $('score'), best: $('best'), overlay: $('overlay'),
-    startPanel: $('startPanel'), overPanel: $('overPanel'),
+    startPanel: $('startPanel'), overPanel: $('overPanel'), pausePanel: $('pausePanel'),
     shieldLine: $('shieldLine'), shieldN: $('shieldN'),
     final: $('final'), lastBest: $('lastBest'), lastLevel: $('lastLevel'),
-    lastShields: $('lastShields'), play: $('play'), again: $('again'), mute: $('mute')
+    lastShields: $('lastShields'), play: $('play'), again: $('again'),
+    resume: $('resume'), pauseBtn: $('pauseBtn'), mute: $('mute')
   };
 
   const C = { ink: '#2b3a55', red: '#a8463a', green: '#3d7a55', pencil: '#8a8272', paper: '#f6f1e2' };
@@ -146,7 +157,7 @@
   let best = +(store.get(BEST, 0) || 0);
   el.best.textContent = best;
 
-  const S = { menu: 0, play: 1, dead: 2 };
+  const S = { menu: 0, play: 1, dead: 2, paused: 3 };
   let state = S.menu;
 
   let player, shards, pickups, splats, score, level, time, spawnAcc,
@@ -324,26 +335,62 @@
     const k = e.key.toLowerCase();
     if (['arrowleft', 'arrowright', 'a', 'd', ' '].includes(k)) e.preventDefault();
     keys.add(k);
-    if ((k === ' ' || k === 'enter') && state !== S.play) start();
+    if ((k === ' ' || k === 'enter') && (state === S.menu || state === S.dead)) start();
+    if (k === 'p' || k === 'escape') togglePause();
     if (k === 'm') el.mute.click();
   });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
   addEventListener('blur', () => { keys.clear(); ptr.active = false; });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) ptr.active = false; });
+  document.addEventListener('visibilitychange', () => {
+    ptr.active = false;
+    if (document.hidden && state === S.play) pause();
+  });
 
   el.play.addEventListener('click', start);
   el.again.addEventListener('click', start);
+  el.resume.addEventListener('click', resume);
+  el.pauseBtn.addEventListener('click', togglePause);
 
   /* ---------------- flow ---------------- */
   function start() {
     ac(); sfx.start();
     reset();
     state = S.play;
+    el.startPanel.classList.add('hidden');
+    el.overPanel.classList.add('hidden');
+    el.pausePanel.classList.add('hidden');
     el.overlay.classList.add('hidden');
+    el.pauseBtn.textContent = 'pause';
+  }
+
+  function pause() {
+    if (state !== S.play) return;
+    state = S.paused;
+    ptr.active = false;
+    keys.clear();
+    el.startPanel.classList.add('hidden');
+    el.overPanel.classList.add('hidden');
+    el.pausePanel.classList.remove('hidden');
+    el.overlay.classList.remove('hidden');
+    el.pauseBtn.textContent = 'resume';
+  }
+
+  function resume() {
+    if (state !== S.paused) return;
+    state = S.play;
+    el.pausePanel.classList.add('hidden');
+    el.overlay.classList.add('hidden');
+    el.pauseBtn.textContent = 'pause';
+    last = performance.now();
+  }
+
+  function togglePause() {
+    if (state === S.paused) resume(); else pause();
   }
 
   function die() {
     state = S.dead;
+    el.pauseBtn.textContent = 'pause';
     sfx.die();
     splat(player.x, player.y, C.red, 26, 380);
     splat(player.x, player.y, C.ink, 10, 240);
@@ -355,11 +402,13 @@
     el.lastShields.textContent = caught;
     el.startPanel.classList.add('hidden');
     el.overPanel.classList.remove('hidden');
+    el.pausePanel.classList.add('hidden');
     setTimeout(() => { if (state === S.dead) el.overlay.classList.remove('hidden'); }, 520);
   }
 
   /* ---------------- update ---------------- */
   function update(dt) {
+    if (state === S.paused) return;
     time += dt;
     if (time - boilAt > 0.12) { boilAt = time; boil++; }
 

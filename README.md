@@ -9,7 +9,10 @@ paper, wobbly biro lines, red-ink hazards. One HTML file, no dependencies, no bu
 
 - **Touch / mouse** — drag anywhere on the page. The pod eases toward your finger; it does
   not teleport, so small drags give fine control and big drags give fast movement.
-- **Keyboard** — `←` `→` or `A` `D` to steer, `Space` / `Enter` to start or retry, `M` to mute.
+- **Keyboard** — `←` `→` or `A` `D` to steer, `Space` / `Enter` to start or retry,
+  `P` / `Esc` to pause, `M` to mute.
+- **Pause** — the `pause` button in the bottom-left corner, `P`, or just switching away
+  from the tab. The clock stops while paused, so you don't lose a run to a phone call.
 
 ## Rules
 
