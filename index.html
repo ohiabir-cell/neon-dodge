@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#05060f">
+<meta name="description" content="Neon Dodge — a tiny touch-friendly arcade game. Dodge the shards, chase the high score.">
+<title>Neon Dodge</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;overflow:hidden;background:#05060f;color:#e8ecff;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    user-select:none;-webkit-user-select:none;touch-action:none}
+  #wrap{position:fixed;inset:0;display:grid;place-items:center}
+  canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+  .hud{position:fixed;top:calc(env(safe-area-inset-top) + 14px);left:0;right:0;
+    display:flex;justify-content:space-between;padding:0 18px;
+    font-size:13px;letter-spacing:.18em;text-transform:uppercase;
+    pointer-events:none;opacity:.85;text-shadow:0 0 12px rgba(120,200,255,.7)}
+  .hud b{font-size:22px;letter-spacing:.06em;display:block;margin-top:2px;
+    color:#8ef2ff;text-shadow:0 0 18px rgba(80,220,255,.9)}
+  .overlay{position:fixed;inset:0;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:14px;padding:24px;
+    text-align:center;background:radial-gradient(120% 90% at 50% 40%,rgba(10,16,40,.55),rgba(3,4,12,.92));
+    backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+  .overlay.hidden{display:none}
+  .hidden{display:none!important}
+  h1{font-size:clamp(30px,10vw,54px);line-height:.95;letter-spacing:.04em;
+    font-weight:800;color:#fff;
+    text-shadow:0 0 12px #3ad7ff,0 0 34px #1b7bff,0 0 70px #7a2bff}
+  h1 em{font-style:normal;color:#ff5fd2;text-shadow:0 0 14px #ff2ba6,0 0 44px #b300ff}
+  p.sub{font-size:12px;letter-spacing:.2em;text-transform:uppercase;opacity:.6;max-width:34ch;line-height:1.9}
+  .big{font-size:clamp(46px,16vw,86px);font-weight:800;color:#8ef2ff;
+    text-shadow:0 0 16px #29c9ff,0 0 48px #0b6bff;line-height:1}
+  .row{display:flex;gap:26px;font-size:11px;letter-spacing:.16em;
+    text-transform:uppercase;opacity:.75;margin-top:2px}
+  .row span b{display:block;font-size:19px;margin-top:6px;letter-spacing:.04em;color:#ffd166;
+    text-shadow:0 0 16px rgba(255,190,60,.8)}
+  button{font:inherit;font-size:14px;letter-spacing:.24em;text-transform:uppercase;
+    padding:16px 34px;border-radius:999px;border:1px solid rgba(140,240,255,.55);
+    background:linear-gradient(180deg,rgba(70,220,255,.22),rgba(70,140,255,.08));
+    color:#dff8ff;cursor:pointer;
+    box-shadow:0 0 0 1px rgba(0,0,0,.4),0 0 26px rgba(60,200,255,.45),inset 0 1px 0 rgba(255,255,255,.25);
+    transition:transform .12s ease,box-shadow .2s ease}
+  button:active{transform:scale(.96);box-shadow:0 0 40px rgba(60,220,255,.8)}
+  .tag{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 12px);left:0;right:0;
+    text-align:center;font-size:10px;letter-spacing:.3em;text-transform:uppercase;opacity:.3}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c"></canvas></div>
+
+<div class="hud">
+  <div>score<b id="score">0</b></div>
+  <div style="text-align:right">best<b id="best">0</b></div>
+</div>
+
+<div class="overlay" id="overlay">
+  <h1 id="title">NEON<br><em>DODGE</em></h1>
+  <p class="sub" id="sub">Drag to steer · keep clear of the shards</p>
+  <div class="big hidden" id="final">0</div>
+  <div class="row hidden" id="rowStats">
+    <span>best<b id="lastBest">0</b></span>
+    <span>level<b id="lastLevel">1</b></span>
+  </div>
+  <button id="play">Play</button>
+</div>
+<div class="tag">neon dodge</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const $ = id => document.getElementById(id);
+  const el = {
+    score: $('score'), best: $('best'), overlay: $('overlay'),
+    title: $('title'), sub: $('sub'), final: $('final'),
+    row: $('rowStats'), lastBest: $('lastBest'), lastLevel: $('lastLevel'),
+    play: $('play')
+  };
+
+  const BEST_KEY = 'neondodge.best';
+  let W = 0, H = 0, DPR = 1;
+  let best = +(localStorage.getItem(BEST_KEY) || 0);
+  el.best.textContent = best;
+
+  // ---- state -------------------------------------------------------------
+  const S = { menu: 0, play: 1, dead: 2 };
+  let state = S.menu;
+
+  let player, shards, stars, particles, score, level, t, spawnAcc, shake, flash;
+  const keys = new Set();
+  let pointer = { active: false, x: 0 };
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    buildStars();
+  }
+  window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', () => setTimeout(resize, 120));
+
+  function buildStars() {
+    stars = [];
+    const n = Math.round((W * H) / 9000);
+    for (let i = 0; i < n; i++) {
+      stars.push({ x: Math.random() * W, y: Math.random() * H,
+        z: rand(.25, 1), s: rand(.4, 1.6), tw: rand(0, 6.28) });
+    }
+  }
+
+  function reset() {
+    player = { x: W / 2, y: H * 0.8, r: Math.max(11, Math.min(W, H) * 0.026),
+      vx: 0, trail: [] };
+    shards = []; particles = [];
+    score = 0; level = 1; t = 0; spawnAcc = 0; shake = 0; flash = 0;
+    pointer.active = false;
+    el.score.textContent = '0';
+  }
+
+  // ---- entities ----------------------------------------------------------
+  function spawnShard() {
+    const r = rand(9, 26) * (Math.min(W, H) / 420);
+    const edge = Math.random() < .5;
+    shards.push({
+      x: rand(r, W - r),
+      y: -r - rand(0, 60),
+      r,
+      vy: rand(150, 240) + level * 26,
+      vx: rand(-45, 45) * Math.min(1, level / 3),
+      a: rand(0, 6.28),
+      spin: rand(-2.2, 2.2),
+      sides: Math.random() < .5 ? 3 : 5,
+      hue: edge ? rand(300, 340) : rand(175, 215)
+    });
+  }
+
+  function burst(x, y, hue, n, power) {
+    for (let i = 0; i < n; i++) {
+      const a = rand(0, 6.283), sp = rand(power * .2, power);
+      particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        life: rand(.35, 1), age: 0, hue, r: rand(1.2, 3.4) });
+    }
+  }
+
+  // ---- input -------------------------------------------------------------
+  function pointerX(e) {
+    const r = canvas.getBoundingClientRect();
+    return clamp((e.clientX - r.left), 0, W);
+  }
+  canvas.addEventListener('pointerdown', e => {
+    if (state !== S.play) return;
+    canvas.setPointerCapture?.(e.pointerId);
+    pointer.active = true; pointer.x = pointerX(e);
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (state !== S.play) return;
+    if (e.pointerType === 'mouse' || pointer.active) { pointer.active = true; pointer.x = pointerX(e); }
+  });
+  canvas.addEventListener('pointerup', () => { pointer.active = false; });
+  canvas.addEventListener('pointercancel', () => { pointer.active = false; });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  addEventListener('keydown', e => {
+    if (['ArrowLeft', 'ArrowRight', 'a', 'd', 'A', 'D', ' '].includes(e.key)) e.preventDefault();
+    keys.add(e.key.toLowerCase());
+    if ((e.key === ' ' || e.key === 'Enter') && state !== S.play) start();
+  });
+  addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+  addEventListener('blur', () => { keys.clear(); pointer.active = false; });
+
+  el.play.addEventListener('click', start);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pointer.active = false; });
+
+  // ---- flow --------------------------------------------------------------
+  function start() {
+    reset();
+    state = S.play;
+    el.overlay.classList.add('hidden');
+  }
+
+  function die() {
+    state = S.dead;
+    shake = 16; flash = 1;
+    burst(player.x, player.y, 195, 46, 520);
+    if (score > best) { best = score; localStorage.setItem(BEST_KEY, best); }
+    el.best.textContent = best;
+    el.title.innerHTML = 'GAME<br><em>OVER</em>';
+    el.sub.textContent = 'tap to run it back';
+    el.final.textContent = score;
+    el.final.classList.remove('hidden');
+    el.lastBest.textContent = best;
+    el.lastLevel.textContent = level;
+    el.row.classList.remove('hidden');
+    el.play.textContent = 'Retry';
+    el.overlay.classList.remove('hidden');
+  }
+
+  // ---- update ------------------------------------------------------------
+  function update(dt) {
+    t += dt;
+    for (const s of stars) { s.tw += dt * 2; s.y += (8 + s.z * 26) * dt * (state === S.play ? 1 : .3); if (s.y > H) { s.y -= H; s.x = Math.random() * W; } }
+    shake *= Math.pow(.0015, dt); flash *= Math.pow(.02, dt);
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.age += dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      p.vx *= Math.pow(.35, dt); p.vy *= Math.pow(.35, dt);
+      if (p.age >= p.life) particles.splice(i, 1);
+    }
+
+    if (state !== S.play) return;
+
+    level = 1 + Math.floor(t / 14);
+    score = Math.floor(t * 10);
+    el.score.textContent = score;
+
+    // steering
+    const speed = Math.max(520, W * 1.25);
+    let dir = 0;
+    if (keys.has('arrowleft') || keys.has('a')) dir -= 1;
+    if (keys.has('arrowright') || keys.has('d')) dir += 1;
+    if (dir) { pointer.active = false; player.vx = dir * speed; }
+    else if (pointer.active) {
+      const dx = pointer.x - player.x;
+      player.vx = clamp(dx * 9, -speed * 1.6, speed * 1.6);
+    } else player.vx *= Math.pow(.001, dt);
+
+    player.x = clamp(player.x + player.vx * dt, player.r, W - player.r);
+    player.y = H * 0.8 - Math.sin(t * 2) * 3;
+
+    player.trail.unshift({ x: player.x, y: player.y });
+    if (player.trail.length > 14) player.trail.pop();
+
+    // spawning: rate ramps, capped
+    spawnAcc += dt * (1.35 + level * 0.42);
+    while (spawnAcc >= 1) { spawnAcc -= 1; spawnShard(); }
+    if (Math.random() < dt * 0.6 * Math.min(level, 4)) spawnShard();
+
+    // shards
+    for (let i = shards.length - 1; i >= 0; i--) {
+      const s = shards[i];
+      s.y += s.vy * dt; s.x += s.vx * dt; s.a += s.spin * dt;
+      if (s.x < s.r || s.x > W - s.r) s.vx *= -1;
+      if (s.y - s.r > H + 40) { shards.splice(i, 1); continue; }
+      const dx = s.x - player.x, dy = s.y - player.y;
+      const rr = s.r + player.r * 0.82;
+      if (dx * dx + dy * dy < rr * rr) { die(); return; }
+    }
+  }
+
+  // ---- draw --------------------------------------------------------------
+  function drawBackground() {
+    const g = ctx.createRadialGradient(W / 2, H * .18, 0, W / 2, H * .5, Math.max(W, H) * .95);
+    g.addColorStop(0, '#0d1636');
+    g.addColorStop(.45, '#070b1d');
+    g.addColorStop(1, '#03040c');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+    // horizon glow
+    const hg = ctx.createLinearGradient(0, H * .55, 0, H);
+    hg.addColorStop(0, 'rgba(60,120,255,0)');
+    hg.addColorStop(1, 'rgba(120,40,255,.16)');
+    ctx.fillStyle = hg; ctx.fillRect(0, H * .55, W, H * .45);
+
+    for (const s of stars) {
+      const a = .22 + Math.abs(Math.sin(s.tw)) * .5 * s.z;
+      ctx.fillStyle = `rgba(190,225,255,${a})`;
+      ctx.fillRect(s.x, s.y, s.s, s.s);
+    }
+  }
+
+  function poly(x, y, r, sides, rot, fill, stroke) {
+    ctx.beginPath();
+    for (let i = 0; i < sides; i++) {
+      const a = rot + (i / sides) * Math.PI * 2;
+      const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+      i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+    }
+    ctx.closePath();
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.6; ctx.stroke(); }
+  }
+
+  function draw() {
+    ctx.save();
+    if (shake > .2) ctx.translate(rand(-shake, shake), rand(-shake, shake));
+    drawBackground();
+
+    // particles
+    for (const p of particles) {
+      const k = 1 - p.age / p.life;
+      ctx.globalAlpha = k * .9;
+      ctx.fillStyle = `hsl(${p.hue} 100% ${55 + k * 25}%)`;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r * k, 0, 6.283); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    if (state !== S.menu) {
+      // shards with glow
+      ctx.shadowBlur = 18;
+      for (const s of shards) {
+        ctx.shadowColor = `hsl(${s.hue} 100% 60%)`;
+        poly(s.x, s.y, s.r, s.sides, s.a,
+          `hsla(${s.hue} 90% 58% / .18)`, `hsl(${s.hue} 100% 68%)`);
+        poly(s.x, s.y, s.r * .52, s.sides, s.a, null, `hsla(${s.hue} 100% 80% / .55)`);
+      }
+      ctx.shadowBlur = 0;
+
+      // trail
+      for (let i = player.trail.length - 1; i >= 1; i--) {
+        const p = player.trail[i], k = 1 - i / player.trail.length;
+        ctx.globalAlpha = k * .32;
+        ctx.fillStyle = '#39d9ff';
+        ctx.beginPath(); ctx.arc(p.x, p.y, player.r * k * .9, 0, 6.283); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // player
+      ctx.shadowColor = '#37d9ff'; ctx.shadowBlur = 26;
+      ctx.fillStyle = '#0b1b2c';
+      ctx.beginPath(); ctx.arc(player.x, player.y, player.r, 0, 6.283); ctx.fill();
+      ctx.lineWidth = 2.4; ctx.strokeStyle = '#8ef2ff'; ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#eaffff';
+      ctx.beginPath(); ctx.arc(player.x, player.y, player.r * .34, 0, 6.283); ctx.fill();
+    }
+    ctx.restore();
+
+    if (flash > .01) {
+      ctx.fillStyle = `rgba(160,235,255,${flash * .55})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  // ---- loop --------------------------------------------------------------
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min((now - last) / 1000, 1 / 30);
+    last = now;
+    update(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  resize();
+  reset();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
