@@ -128,7 +128,7 @@
   </section>
 </div>
 
-<button class="tiny left" id="pauseBtn" aria-label="pause or resume">pause</button>
+<button class="tiny left hidden" id="pauseBtn" aria-label="pause or resume">pause</button>
 <button class="tiny" id="mute" aria-label="toggle sound">sound: on</button>
 
 <script>
@@ -268,6 +268,7 @@
     },
     tick() {
       if (!this.on || muted || !actx) return;
+      if (actx.state !== 'running') actx.resume();
       const a = actx;
       while (this.next < a.currentTime + 0.35) {
         this.schedule(a, this.next, this.step);
@@ -285,7 +286,7 @@
       o.type = 'triangle';
       o.frequency.value = f;
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.105, t + 0.16);
+      g.gain.exponentialRampToValueAtTime(0.24, t + 0.16);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 1.9);
       o.connect(g); g.connect(this.bus);
       o.start(t); o.stop(t + 2.0);
@@ -296,7 +297,7 @@
         b.type = 'sine';
         b.frequency.value = (step % 16 === 0) ? 73.42 : 110.0;
         bg.gain.setValueAtTime(0.0001, t);
-        bg.gain.exponentialRampToValueAtTime(0.08, t + 0.5);
+        bg.gain.exponentialRampToValueAtTime(0.17, t + 0.5);
         bg.gain.exponentialRampToValueAtTime(0.0001, t + 4.2);
         b.connect(bg); bg.connect(this.bus);
         b.start(t); b.stop(t + 4.3);
@@ -417,6 +418,15 @@
     if (document.hidden && state === S.play) pause();
   });
 
+  // Browsers only unlock audio inside a gesture: retry on any tap or key.
+  const unlockAudio = () => {
+    if (muted) return;
+    ac();
+    if (state === S.play && !music.on) music.start();
+  };
+  addEventListener('pointerdown', unlockAudio, { passive: true });
+  addEventListener('keydown', unlockAudio);
+
   el.play.addEventListener('click', start);
   el.again.addEventListener('click', start);
   el.resume.addEventListener('click', resume);
@@ -433,6 +443,7 @@
     el.pausePanel.classList.add('hidden');
     el.overlay.classList.add('hidden');
     el.pauseBtn.textContent = 'pause';
+    el.pauseBtn.classList.remove('hidden');
   }
 
   function pause() {
@@ -445,6 +456,7 @@
     el.pausePanel.classList.remove('hidden');
     el.overlay.classList.remove('hidden');
     el.pauseBtn.textContent = 'resume';
+    el.pauseBtn.classList.remove('hidden');
     music.stop(0.5);
   }
 
@@ -465,6 +477,7 @@
   function die() {
     state = S.dead;
     el.pauseBtn.textContent = 'pause';
+    el.pauseBtn.classList.add('hidden');
     music.stop(0.35);
     sfx.die();
     splat(player.x, player.y, C.red, 26, 380);
