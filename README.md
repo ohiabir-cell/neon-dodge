@@ -32,8 +32,8 @@ All audio is synthesised with the Web Audio API — no audio files at all.
   breaks, a little chime on each level, and a descending three-note phrase plus a low thud
   when you die.
 
-The browser only allows audio after a tap, so it begins when you press **play**. Toggle it
-with the `sound: on/off` button in the corner (or `M`).
+The browser only allows audio after a tap, so it begins when you press **play**. `M`
+mutes and unmutes for the current session.
 
 ## Run locally
 

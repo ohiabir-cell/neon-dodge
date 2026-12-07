@@ -129,7 +129,6 @@
 </div>
 
 <button class="tiny left hidden" id="pauseBtn" aria-label="pause or resume">pause</button>
-<button class="tiny" id="mute" aria-label="toggle sound">sound: on</button>
 
 <script>
 (() => {
@@ -143,11 +142,11 @@
     shieldLine: $('shieldLine'), shieldN: $('shieldN'),
     final: $('final'), lastBest: $('lastBest'), lastLevel: $('lastLevel'),
     lastShields: $('lastShields'), play: $('play'), again: $('again'),
-    resume: $('resume'), pauseBtn: $('pauseBtn'), mute: $('mute')
+    resume: $('resume'), pauseBtn: $('pauseBtn')
   };
 
   const C = { ink: '#2b3a55', red: '#a8463a', green: '#3d7a55', pencil: '#8a8272', paper: '#f6f1e2' };
-  const BEST = 'dodge.best', MUTE = 'dodge.muted';
+  const BEST = 'dodge.best';
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -171,8 +170,7 @@
 
   /* ---------------- sound (synthesised, no files) ---------------- */
   let actx = null, master = null, noiseBuf = null;
-  let muted = store.get(MUTE, '0') === '1';
-  el.mute.textContent = 'sound: ' + (muted ? 'off' : 'on');
+  let muted = false; // M toggles for this session; no persisted silent state
 
   function ac() {
     if (muted) return null;
@@ -286,7 +284,7 @@
       o.type = 'triangle';
       o.frequency.value = f;
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.45, t + 0.16);
+      g.gain.exponentialRampToValueAtTime(0.90, t + 0.16);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 2.6);
       o.connect(g); g.connect(this.bus);
       o.start(t); o.stop(t + 2.7);
@@ -297,20 +295,18 @@
         b.type = 'sine';
         b.frequency.value = (step % 16 === 0) ? 73.42 : 110.0;
         bg.gain.setValueAtTime(0.0001, t);
-        bg.gain.exponentialRampToValueAtTime(0.30, t + 0.5);
+        bg.gain.exponentialRampToValueAtTime(0.60, t + 0.5);
         bg.gain.exponentialRampToValueAtTime(0.0001, t + 4.8);
         b.connect(bg); bg.connect(this.bus);
         b.start(t); b.stop(t + 4.9);
       }
     }
   };
-  el.mute.addEventListener('click', () => {
+  function toggleMute() {
     muted = !muted;
-    store.set(MUTE, muted ? '1' : '0');
-    el.mute.textContent = 'sound: ' + (muted ? 'off' : 'on');
     if (muted) music.stop(0.15);
     else { ac(); sfx.pick(); if (state === S.play) music.start(); }
-  });
+  }
 
   /* ---------------- sizing ---------------- */
   function resize() {
@@ -409,7 +405,7 @@
     keys.add(k);
     if ((k === ' ' || k === 'enter') && (state === S.menu || state === S.dead)) start();
     if (k === 'p' || k === 'escape') togglePause();
-    if (k === 'm') el.mute.click();
+    if (k === 'm') toggleMute();
   });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
   addEventListener('blur', () => { keys.clear(); ptr.active = false; });
