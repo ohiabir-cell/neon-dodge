@@ -745,7 +745,9 @@
 
   /* ---------------- loop ---------------- */
   let last = performance.now();
+  let rafSeenAt = performance.now();
   function frame(now) {
+    rafSeenAt = performance.now();
     if (now < last) last = now;
     const dt = Math.min((now - last) / 1000, 1 / 30);
     last = now;
@@ -758,6 +760,13 @@
   resize();
   reset();
   requestAnimationFrame(frame);
+
+  // Some embedded browsers throttle requestAnimationFrame when the page is not
+  // being composited. Keep the clock alive there instead of showing a dead page.
+  setInterval(() => {
+    if (document.hidden || state === S.paused) return;
+    if (performance.now() - rafSeenAt > 300) frame(performance.now());
+  }, 33);
 })();
 </script>
 </body>
