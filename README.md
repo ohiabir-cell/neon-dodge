@@ -1,16 +1,32 @@
-# Neon Dodge
+# Dodge — a notebook game
 
-A tiny, touch-friendly arcade game. One HTML file, no dependencies, no build step.
+A tiny arcade game that looks like it was doodled in a school exercise book: ruled
+paper, wobbly biro lines, red-ink hazards. One HTML file, no dependencies, no build step.
 
-Drag to steer your pod. Dodge the shards. The longer you survive, the faster they fall.
+**Play:** https://ohiabir-cell.github.io/neon-dodge/
 
-- **Play:** https://ohiabir-cell.github.io/neon-dodge/
-- **Controls:** drag / touch anywhere, or `←` `→` / `A` `D`
-- **Best score** is stored locally in your browser.
+## Controls
+
+- **Touch / mouse** — drag anywhere on the page. The pod eases toward your finger; it does
+  not teleport, so small drags give fine control and big drags give fast movement.
+- **Keyboard** — `←` `→` or `A` `D` to steer, `Space` / `Enter` to start or retry, `M` to mute.
+
+## Rules
+
+- Stay off the **red shards**. They fall faster as your level creeps up.
+- Catch **green shields** (a sketched shield with a plus). Each one draws a ring around the
+  pod and eats one hit for you. Up to three at a time.
+- Score is survival time × 10. Best score is stored in your browser.
+
+## Sound
+
+All effects are synthesised with the Web Audio API — no audio files. The browser only
+allows audio after a tap, so sound begins when you press **play**. Toggle it with the
+`sound: on/off` button in the corner.
 
 ## Run locally
 
-Just open `index.html` in a browser, or serve the folder:
+Open `index.html` in a browser, or serve the folder:
 
 ```sh
 python3 -m http.server 8000
