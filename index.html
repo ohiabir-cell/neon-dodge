@@ -230,14 +230,85 @@
     start()  { hiss(0.09, 0.16, 1500, 800, 0, 1.4); tone('sine', 560, 560, 0.1, 0.05, 0.02); },
     pick()   { tone('triangle', 760, 760, 0.1, 0.09); tone('triangle', 1140, 1140, 0.14, 0.075, 0.07); },
     break()  { hiss(0.3, 0.28, 1700, 320, 0, 1.1); tone('triangle', 340, 90, 0.3, 0.1); },
-    die()    { hiss(0.75, 0.3, 1200, 110, 0, 0.6); tone('sine', 210, 48, 0.75, 0.1);
-               hiss(0.08, 0.2, 1900, 1200, 0.02, 1.6); }
+    level()  { tone('sine', 587.33, 587.33, 0.5, 0.06); tone('sine', 880.0, 880.0, 0.6, 0.045, 0.12); },
+    die()    {
+      hiss(0.7, 0.3, 1300, 140, 0, 0.7);           // paper crumple
+      tone('sine', 120, 40, 0.55, 0.13);            // thud
+      tone('triangle', 440, 440, 0.34, 0.1, 0.16);  // falling phrase
+      tone('triangle', 349.23, 349.23, 0.34, 0.1, 0.3);
+      tone('triangle', 293.66, 293.66, 0.7, 0.1, 0.44);
+      tone('sine', 146.83, 146.83, 1.0, 0.06, 0.44);
+    }
+  };
+
+  /* ---------------- calm background music ---------------- */
+  const music = {
+    on: false, next: 0, step: 0, bus: null, started: false,
+    start() {
+      const a = ac(); if (!a) return;
+      if (!this.bus) {
+        this.bus = a.createGain();
+        this.bus.gain.value = 0.0001;
+        this.bus.connect(master);
+      }
+      const t = a.currentTime;
+      this.bus.gain.cancelScheduledValues(t);
+      this.bus.gain.setValueAtTime(Math.max(0.0001, this.bus.gain.value), t);
+      this.bus.gain.linearRampToValueAtTime(0.9, t + 1.6);
+      this.on = true; this.started = true;
+      this.next = t + 0.15; this.step = 0;
+    },
+    stop(fade) {
+      this.on = false;
+      const a = actx; if (!a || !this.bus) return;
+      const t = a.currentTime;
+      this.bus.gain.cancelScheduledValues(t);
+      this.bus.gain.setValueAtTime(Math.max(0.0001, this.bus.gain.value), t);
+      this.bus.gain.linearRampToValueAtTime(0.0001, t + (fade || 0.4));
+    },
+    tick() {
+      if (!this.on || muted || !actx) return;
+      const a = actx;
+      while (this.next < a.currentTime + 0.35) {
+        this.schedule(a, this.next, this.step);
+        this.next += 0.78;
+        this.step++;
+      }
+    },
+    schedule(a, t, step) {
+      // drifting pentatonic line, D minor-ish
+      const scale = [293.66, 329.63, 392.0, 440.0, 493.88, 587.33];
+      const pattern = [0, 2, 4, 3, 2, 4, 1, 3];
+      const f = scale[pattern[step % pattern.length]];
+
+      const o = a.createOscillator(), g = a.createGain();
+      o.type = 'triangle';
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.055, t + 0.16);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.9);
+      o.connect(g); g.connect(this.bus);
+      o.start(t); o.stop(t + 2.0);
+
+      // soft low root every second bar
+      if (step % 8 === 0) {
+        const b = a.createOscillator(), bg = a.createGain();
+        b.type = 'sine';
+        b.frequency.value = (step % 16 === 0) ? 73.42 : 110.0;
+        bg.gain.setValueAtTime(0.0001, t);
+        bg.gain.exponentialRampToValueAtTime(0.05, t + 0.5);
+        bg.gain.exponentialRampToValueAtTime(0.0001, t + 4.2);
+        b.connect(bg); bg.connect(this.bus);
+        b.start(t); b.stop(t + 4.3);
+      }
+    }
   };
   el.mute.addEventListener('click', () => {
     muted = !muted;
     store.set(MUTE, muted ? '1' : '0');
     el.mute.textContent = 'sound: ' + (muted ? 'off' : 'on');
-    if (!muted) { ac(); sfx.pick(); }
+    if (muted) music.stop(0.15);
+    else { ac(); sfx.pick(); if (state === S.play) music.start(); }
   });
 
   /* ---------------- sizing ---------------- */
@@ -276,13 +347,13 @@
   /* ---------------- entities ---------------- */
   function spawnShard() {
     const u = unit();
-    const r = rand(10, 26) * u;
+    const r = rand(9, 27) * u;
     shards.push({
       x: rand(r + 6, W - r - 6),
       y: -r - rand(0, 70),
       r,
-      vy: (150 + rand(0, 80) + level * 26) * (H / 800),
-      vx: rand(-40, 40) * Math.min(1, level / 3),
+      vy: (170 + rand(0, 85) + level * 30) * (H / 800),
+      vx: rand(-55, 55) * Math.min(1, level / 2.5),
       rot: rand(0, 6.28),
       spin: rand(-1.9, 1.9),
       sides: Math.random() < 0.45 ? 3 : (Math.random() < 0.6 ? 4 : 5),
@@ -354,6 +425,7 @@
   /* ---------------- flow ---------------- */
   function start() {
     ac(); sfx.start();
+    music.start();
     reset();
     state = S.play;
     el.startPanel.classList.add('hidden');
@@ -373,6 +445,7 @@
     el.pausePanel.classList.remove('hidden');
     el.overlay.classList.remove('hidden');
     el.pauseBtn.textContent = 'resume';
+    music.stop(0.5);
   }
 
   function resume() {
@@ -382,6 +455,7 @@
     el.overlay.classList.add('hidden');
     el.pauseBtn.textContent = 'pause';
     last = performance.now();
+    music.start();
   }
 
   function togglePause() {
@@ -391,6 +465,7 @@
   function die() {
     state = S.dead;
     el.pauseBtn.textContent = 'pause';
+    music.stop(0.35);
     sfx.die();
     splat(player.x, player.y, C.red, 26, 380);
     splat(player.x, player.y, C.ink, 10, 240);
@@ -421,7 +496,8 @@
 
     if (state !== S.play) return;
 
-    level = 1 + Math.floor(time / 14);
+    const lv = 1 + Math.floor(time / 12);
+    if (lv !== level) { level = lv; sfx.level(); }
     score = Math.floor(time * 10);
     el.score.textContent = score;
     if (invuln > 0) invuln -= dt;
@@ -439,14 +515,14 @@
     player.y = H * 0.78 + Math.sin(time * 2) * 2.5;
 
     /* spawning */
-    spawnAcc += dt * (1.25 + level * 0.38);
-    while (spawnAcc >= 1) { spawnAcc -= 1; spawnShard(); }
-    if (Math.random() < dt * 0.5 * Math.min(level, 4)) spawnShard();
+    spawnAcc += dt * (1.5 + level * 0.46);
+    while (spawnAcc >= 1) { spawnAcc -= 1; if (shards.length < 44) spawnShard(); }
+    if (Math.random() < dt * 0.7 * Math.min(level, 5) && shards.length < 44) spawnShard();
 
     shieldTimer -= dt;
     if (shieldTimer <= 0) {
       if (pickups.length < 2 && shieldCount < 3) spawnPickup();
-      shieldTimer = Math.max(7, rand(10, 15) - Math.min(4, level * 0.6));
+      shieldTimer = Math.max(8, rand(11, 16) - Math.min(4, level * 0.6));
     }
 
     /* shards */
@@ -467,6 +543,39 @@
         splat(s.x, s.y, C.red, 8, 200);
         shards.splice(i, 1);
       } else { die(); return; }
+    }
+
+    /* boulders knock each other around */
+    for (let i = 0; i < shards.length; i++) {
+      const a = shards[i];
+      for (let j = i + 1; j < shards.length; j++) {
+        const b = shards[j];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const min = a.r + b.r;
+        const d2 = dx * dx + dy * dy;
+        if (d2 === 0 || d2 > min * min) continue;
+
+        const d = Math.sqrt(d2);
+        const nx = dx / d, ny = dy / d;
+        const push = (min - d) * 0.5;
+        a.x = clamp(a.x - nx * push, a.r, W - a.r);
+        a.y -= ny * push;
+        b.x = clamp(b.x + nx * push, b.r, W - b.r);
+        b.y += ny * push;
+
+        const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+        if (vn < 0) {
+          a.vx += nx * vn; a.vy += ny * vn;
+          b.vx -= nx * vn; b.vy -= ny * vn;
+          a.spin += rand(-0.9, 0.9);
+          b.spin += rand(-0.9, 0.9);
+          if (Math.random() < 0.22 && splats.length < 60) {
+            splat(a.x + nx * a.r, a.y + ny * a.r, C.red, 2, 80);
+          }
+        }
+        if (a.vy < 30) a.vy = 30;
+        if (b.vy < 30) b.vy = 30;
+      }
     }
 
     /* pickups */
@@ -641,6 +750,7 @@
     const dt = Math.min((now - last) / 1000, 1 / 30);
     last = now;
     update(dt);
+    if (state === S.play) music.tick();
     draw();
     requestAnimationFrame(frame);
   }

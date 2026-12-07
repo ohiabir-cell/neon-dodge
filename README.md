@@ -16,16 +16,24 @@ paper, wobbly biro lines, red-ink hazards. One HTML file, no dependencies, no bu
 
 ## Rules
 
-- Stay off the **red shards**. They fall faster as your level creeps up.
+- Stay off the **red shards**. They fall faster as your level creeps up, and they now
+  **bounce off each other**, so the field gets crowded and unpredictable.
 - Catch **green shields** (a sketched shield with a plus). Each one draws a ring around the
   pod and eats one hit for you. Up to three at a time.
 - Score is survival time × 10. Best score is stored in your browser.
 
 ## Sound
 
-All effects are synthesised with the Web Audio API — no audio files. The browser only
-allows audio after a tap, so sound begins when you press **play**. Toggle it with the
-`sound: on/off` button in the corner.
+All audio is synthesised with the Web Audio API — no audio files at all.
+
+- **Music** — a slow pentatonic line over a soft low drone, ~77 BPM, quietly under
+  everything. It fades in when you press play, stops on pause, and fades out on game over.
+- **Effects** — pencil tap on start, two plucks for a shield, a paper-crumple when a shield
+  breaks, a little chime on each level, and a descending three-note phrase plus a low thud
+  when you die.
+
+The browser only allows audio after a tap, so it begins when you press **play**. Toggle it
+with the `sound: on/off` button in the corner (or `M`).
 
 ## Run locally
 
